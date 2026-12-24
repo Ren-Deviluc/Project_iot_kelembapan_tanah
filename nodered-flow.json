@@ -1,0 +1,589 @@
+[
+  {
+    "id": "p6_tanah_flow",
+    "type": "tab",
+    "label": "06 - Suhu & Kelembapan Tanah",
+    "disabled": false,
+    "info": "Pengukur Suhu & Kelembapan Tanah ESP32 + NTC + Potentiometer + Relay Pompa + Node-RED Dashboard"
+  },
+  {
+    "id": "p6_tanah_broker",
+    "type": "mqtt-broker",
+    "name": "HiveMQ Public (Suhu & Kelembapan Tanah)",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "p6_tanah_uitab",
+    "type": "ui_tab",
+    "name": "Suhu & Kelembapan Tanah",
+    "icon": "fa-leaf",
+    "order": 6,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "p6_tanah_grp_mon",
+    "type": "ui_group",
+    "name": "Monitoring Sensor Tanah",
+    "tab": "p6_tanah_uitab",
+    "order": 1,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "p6_tanah_grp_ctrl",
+    "type": "ui_group",
+    "name": "Grafik & Kontrol Penyiraman",
+    "tab": "p6_tanah_uitab",
+    "order": 2,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "p6_tanah_grp_log",
+    "type": "ui_group",
+    "name": "Log Monitoring & Penyiraman",
+    "tab": "p6_tanah_uitab",
+    "order": 3,
+    "disp": true,
+    "width": "12",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "p6_tanah_mqtt_tel",
+    "type": "mqtt in",
+    "z": "p6_tanah_flow",
+    "name": "Sub: tanah/telemetry",
+    "topic": "projek_iot_ku/tanah/telemetry",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "p6_tanah_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 160,
+    "wires": [
+      [
+        "p6_tanah_fn_parse"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_fn_parse",
+    "type": "function",
+    "z": "p6_tanah_flow",
+    "name": "Parse Telemetri Tanah",
+    "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return [null, null, null, null, null, null, null, null, null]; }\n}\nconst soilTemp = Number(data.soilTemp || 0);\nconst soilMoisture = Number(data.soilMoisture || 0);\nconst status = String(data.status || 'OPTIMAL').toUpperCase();\nconst tempStatus = String(data.tempStatus || 'NORMAL').toUpperCase();\nconst pump = Boolean(data.pump);\nconst autoMode = Boolean(data.autoMode);\nconst minMoisture = Number(data.minMoisture || 35);\nconst maxMoisture = Number(data.maxMoisture || 70);\nconst maxTemp = Number(data.maxTemp || 35);\n\nlet soilColor = '#2e7d32';\nif (status === 'KERING') soilColor = '#d50000';\nelse if (status === 'TERLALU BASAH') soilColor = '#0277bd';\n\nlet tempColor = '#2e7d32';\nif (tempStatus === 'PANAS') tempColor = '#e65100';\nelse if (tempStatus === 'DINGIN') tempColor = '#0288d1';\n\nconst pumpColor = pump ? '#1565c0' : '#455a64';\n\nconst cardData = {\n    status,\n    soilColor,\n    tempStatus,\n    tempColor,\n    pumpLabel: pump ? 'NYALA (ON)' : 'MATI (OFF)',\n    pumpColor,\n    modeLabel: autoMode ? 'OTOMATIS' : 'MANUAL',\n    minMoisture,\n    maxMoisture,\n    maxTemp: maxTemp.toFixed(0)\n};\n\nlet autoSync = null;\nif (flow.get('lastAutoMode') !== autoMode) {\n    flow.set('lastAutoMode', autoMode);\n    autoSync = { payload: autoMode ? 'AUTO' : 'MANUAL' };\n}\n\nlet minMoistSync = null;\nif (flow.get('lastMinMoisture') !== minMoisture) {\n    flow.set('lastMinMoisture', minMoisture);\n    minMoistSync = { payload: minMoisture };\n}\n\nlet maxMoistSync = null;\nif (flow.get('lastMaxMoisture') !== maxMoisture) {\n    flow.set('lastMaxMoisture', maxMoisture);\n    maxMoistSync = { payload: maxMoisture };\n}\n\nlet maxTempSync = null;\nif (flow.get('lastMaxTemp') !== maxTemp) {\n    flow.set('lastMaxTemp', maxTemp);\n    maxTempSync = { payload: maxTemp };\n}\n\nreturn [\n    { payload: Number(soilTemp.toFixed(1)) },\n    { payload: soilMoisture },\n    { payload: Number(soilTemp.toFixed(1)), topic: 'Suhu Tanah (°C)' },\n    { payload: soilMoisture, topic: 'Kelembapan (%)' },\n    { payload: cardData },\n    autoSync,\n    minMoistSync,\n    maxMoistSync,\n    maxTempSync\n];",
+    "outputs": 9,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 160,
+    "wires": [
+      [
+        "p6_tanah_ui_gauge_temp"
+      ],
+      [
+        "p6_tanah_ui_gauge_moist"
+      ],
+      [
+        "p6_tanah_ui_chart"
+      ],
+      [
+        "p6_tanah_ui_chart"
+      ],
+      [
+        "p6_tanah_ui_status"
+      ],
+      [
+        "p6_tanah_ui_auto"
+      ],
+      [
+        "p6_tanah_ui_min_moist"
+      ],
+      [
+        "p6_tanah_ui_max_moist"
+      ],
+      [
+        "p6_tanah_ui_max_temp"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_ui_gauge_temp",
+    "type": "ui_gauge",
+    "z": "p6_tanah_flow",
+    "name": "Gauge Suhu Tanah",
+    "group": "p6_tanah_grp_mon",
+    "order": 1,
+    "width": "6",
+    "height": "4",
+    "gtype": "gage",
+    "title": "Suhu Tanah (NTC)",
+    "label": "°C",
+    "format": "{{value}} °C",
+    "min": "0",
+    "max": "60",
+    "colors": [
+      "#0288d1",
+      "#00b500",
+      "#ca3838"
+    ],
+    "seg1": "18",
+    "seg2": "35",
+    "diff": false,
+    "className": "",
+    "x": 700,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_ui_gauge_moist",
+    "type": "ui_gauge",
+    "z": "p6_tanah_flow",
+    "name": "Gauge Kelembapan Tanah",
+    "group": "p6_tanah_grp_mon",
+    "order": 2,
+    "width": "6",
+    "height": "4",
+    "gtype": "gage",
+    "title": "Kelembapan Tanah",
+    "label": "%",
+    "format": "{{value}}%",
+    "min": "0",
+    "max": "100",
+    "colors": [
+      "#ca3838",
+      "#00b500",
+      "#0288d1"
+    ],
+    "seg1": "35",
+    "seg2": "85",
+    "diff": false,
+    "className": "",
+    "x": 720,
+    "y": 90,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_ui_status",
+    "type": "ui_template",
+    "z": "p6_tanah_flow",
+    "group": "p6_tanah_grp_mon",
+    "order": 3,
+    "width": "6",
+    "height": "3",
+    "format": "<div style=\"width:100%;\" ng-if=\"msg.payload\">\n  <div style=\"display:flex;gap:6px;\">\n    <div ng-style=\"{'background': msg.payload.soilColor}\" style=\"flex:1;padding:8px 4px;border-radius:8px;color:#fff;text-align:center;\">\n      <div style=\"font-size:10px;opacity:0.85;\">KELEMBAPAN</div>\n      <div style=\"font-size:14px;font-weight:bold;margin-top:2px;\">{{msg.payload.status}}</div>\n    </div>\n    <div ng-style=\"{'background': msg.payload.tempColor}\" style=\"flex:1;padding:8px 4px;border-radius:8px;color:#fff;text-align:center;\">\n      <div style=\"font-size:10px;opacity:0.85;\">SUHU TANAH</div>\n      <div style=\"font-size:14px;font-weight:bold;margin-top:2px;\">{{msg.payload.tempStatus}}</div>\n    </div>\n    <div ng-style=\"{'background': msg.payload.pumpColor}\" style=\"flex:1;padding:8px 4px;border-radius:8px;color:#fff;text-align:center;\">\n      <div style=\"font-size:10px;opacity:0.85;\">POMPA AIR</div>\n      <div style=\"font-size:14px;font-weight:bold;margin-top:2px;\">{{msg.payload.pumpLabel}}</div>\n    </div>\n  </div>\n  <div style=\"margin-top:8px;font-size:12px;text-align:center;\">\n    Mode: <b>{{msg.payload.modeLabel}}</b> | Siram: <b>&lt;{{msg.payload.minMoisture}}%</b> s/d <b>{{msg.payload.maxMoisture}}%</b> | Panas: <b>&ge;{{msg.payload.maxTemp}}°C</b>\n  </div>\n</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 700,
+    "y": 190,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "p6_tanah_ui_chart",
+    "type": "ui_chart",
+    "z": "p6_tanah_flow",
+    "name": "Chart Suhu & Kelembapan",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 1,
+    "width": "6",
+    "height": "4",
+    "label": "Grafik Suhu (°C) & Kelembapan (%)",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "Menunggu data sensor tanah...",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "100",
+    "removeOlder": 1,
+    "removeOlderPoints": "60",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#e65100",
+      "#0288d1",
+      "#2ca02c",
+      "#98df8a",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5",
+      "#ff7f0e"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 720,
+    "y": 140,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_log",
+    "type": "mqtt in",
+    "z": "p6_tanah_flow",
+    "name": "Sub: tanah/log",
+    "topic": "projek_iot_ku/tanah/log",
+    "qos": "0",
+    "datatype": "utf8",
+    "broker": "p6_tanah_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 140,
+    "y": 290,
+    "wires": [
+      [
+        "p6_tanah_fn_log"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_fn_log",
+    "type": "function",
+    "z": "p6_tanah_flow",
+    "name": "Catat Log Tanah (WIB)",
+    "func": "const logs = flow.get('tanahLogs') || [];\nconst now = new Date();\nconst timeStr = now.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }).replace(/\\./g, ':');\nconst dateStr = now.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' });\nconst ts = timeStr + ' ' + dateStr;\nconst text = String(msg.payload || '');\nconst isAlert = /PERINGATAN|KERING|PANAS/i.test(text);\nlogs.unshift({ ts, text, isAlert });\nif (logs.length > 15) logs.pop();\nflow.set('tanahLogs', logs);\nreturn { payload: logs };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 290,
+    "wires": [
+      [
+        "p6_tanah_ui_log"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_ui_log",
+    "type": "ui_template",
+    "z": "p6_tanah_flow",
+    "group": "p6_tanah_grp_log",
+    "order": 1,
+    "width": "12",
+    "height": "5",
+    "format": "<div style=\"max-height:220px;overflow-y:auto;font-family:monospace;font-size:13px;width:100%;\">\n  <div ng-if=\"!msg.payload || msg.payload.length === 0\" style=\"opacity:0.6;\">Belum ada log monitoring...</div>\n  <div ng-repeat=\"item in msg.payload track by $index\" ng-style=\"{'border-left': '4px solid ' + (item.isAlert ? '#d50000' : '#2e7d32'), 'background': item.isAlert ? 'rgba(213,0,0,0.12)' : 'rgba(46,125,50,0.08)'}\" style=\"padding:6px 8px;margin-bottom:4px;border-radius:4px;\">\n    <b>[{{item.ts}}]</b> {{item.text}}\n  </div>\n</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 680,
+    "y": 290,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "p6_tanah_ui_auto",
+    "type": "ui_switch",
+    "z": "p6_tanah_flow",
+    "name": "Switch Mode Otomatis",
+    "label": "Penyiraman Otomatis",
+    "tooltip": "Nyalakan pompa otomatis saat kelembapan di bawah batas kering",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 2,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "decouple": "false",
+    "topic": "projek_iot_ku/tanah/cmd/auto",
+    "topicType": "str",
+    "style": "",
+    "onvalue": "AUTO",
+    "onvalueType": "str",
+    "onicon": "",
+    "oncolor": "",
+    "offvalue": "MANUAL",
+    "offvalueType": "str",
+    "officon": "",
+    "offcolor": "",
+    "animate": true,
+    "className": "",
+    "x": 160,
+    "y": 380,
+    "wires": [
+      [
+        "p6_tanah_mqtt_auto"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_auto",
+    "type": "mqtt out",
+    "z": "p6_tanah_flow",
+    "name": "Pub: tanah/cmd/auto",
+    "topic": "projek_iot_ku/tanah/cmd/auto",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p6_tanah_broker",
+    "x": 440,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_btn_pump_on",
+    "type": "ui_button",
+    "z": "p6_tanah_flow",
+    "name": "Nyalakan Pompa",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 3,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Pompa ON",
+    "tooltip": "Nyalakan pompa penyiraman secara manual",
+    "color": "#ffffff",
+    "bgcolor": "#1565c0",
+    "className": "",
+    "icon": "fa-tint",
+    "payload": "ON",
+    "payloadType": "str",
+    "topic": "projek_iot_ku/tanah/cmd/pump",
+    "topicType": "str",
+    "x": 150,
+    "y": 450,
+    "wires": [
+      [
+        "p6_tanah_mqtt_pump"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_btn_pump_off",
+    "type": "ui_button",
+    "z": "p6_tanah_flow",
+    "name": "Matikan Pompa",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 4,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Pompa OFF",
+    "tooltip": "Matikan pompa penyiraman secara manual",
+    "color": "#ffffff",
+    "bgcolor": "#c62828",
+    "className": "",
+    "icon": "fa-power-off",
+    "payload": "OFF",
+    "payloadType": "str",
+    "topic": "projek_iot_ku/tanah/cmd/pump",
+    "topicType": "str",
+    "x": 150,
+    "y": 500,
+    "wires": [
+      [
+        "p6_tanah_mqtt_pump"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_pump",
+    "type": "mqtt out",
+    "z": "p6_tanah_flow",
+    "name": "Pub: tanah/cmd/pump",
+    "topic": "projek_iot_ku/tanah/cmd/pump",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p6_tanah_broker",
+    "x": 440,
+    "y": 475,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_ui_min_moist",
+    "type": "ui_slider",
+    "z": "p6_tanah_flow",
+    "name": "Slider Batas Kering",
+    "label": "Mulai Siram jika < ({{value}}%)",
+    "tooltip": "Batas kelembapan bawah untuk menyalakan pompa otomatis",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 5,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "outs": "end",
+    "topic": "projek_iot_ku/tanah/cmd/min_moisture",
+    "topicType": "str",
+    "min": "10",
+    "max": "60",
+    "step": "5",
+    "className": "",
+    "x": 160,
+    "y": 570,
+    "wires": [
+      [
+        "p6_tanah_mqtt_min_moist"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_min_moist",
+    "type": "mqtt out",
+    "z": "p6_tanah_flow",
+    "name": "Pub: tanah/cmd/min_moisture",
+    "topic": "projek_iot_ku/tanah/cmd/min_moisture",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p6_tanah_broker",
+    "x": 460,
+    "y": 570,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_ui_max_moist",
+    "type": "ui_slider",
+    "z": "p6_tanah_flow",
+    "name": "Slider Batas Stop Siram",
+    "label": "Stop Siram saat >= ({{value}}%)",
+    "tooltip": "Batas kelembapan atas untuk mematikan pompa otomatis (histeresis)",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 6,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "outs": "end",
+    "topic": "projek_iot_ku/tanah/cmd/max_moisture",
+    "topicType": "str",
+    "min": "45",
+    "max": "95",
+    "step": "5",
+    "className": "",
+    "x": 170,
+    "y": 630,
+    "wires": [
+      [
+        "p6_tanah_mqtt_max_moist"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_max_moist",
+    "type": "mqtt out",
+    "z": "p6_tanah_flow",
+    "name": "Pub: tanah/cmd/max_moisture",
+    "topic": "projek_iot_ku/tanah/cmd/max_moisture",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p6_tanah_broker",
+    "x": 460,
+    "y": 630,
+    "wires": []
+  },
+  {
+    "id": "p6_tanah_ui_max_temp",
+    "type": "ui_slider",
+    "z": "p6_tanah_flow",
+    "name": "Slider Batas Suhu Panas",
+    "label": "Batas Suhu Panas ({{value}}°C)",
+    "tooltip": "Alarm peringatan jika suhu tanah melebihi batas ini",
+    "group": "p6_tanah_grp_ctrl",
+    "order": 7,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "outs": "end",
+    "topic": "projek_iot_ku/tanah/cmd/max_temp",
+    "topicType": "str",
+    "min": "25",
+    "max": "55",
+    "step": "1",
+    "className": "",
+    "x": 170,
+    "y": 690,
+    "wires": [
+      [
+        "p6_tanah_mqtt_max_temp"
+      ]
+    ]
+  },
+  {
+    "id": "p6_tanah_mqtt_max_temp",
+    "type": "mqtt out",
+    "z": "p6_tanah_flow",
+    "name": "Pub: tanah/cmd/max_temp",
+    "topic": "projek_iot_ku/tanah/cmd/max_temp",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p6_tanah_broker",
+    "x": 450,
+    "y": 690,
+    "wires": []
+  }
+]
